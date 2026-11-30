@@ -21,9 +21,9 @@ const pw='http e2e long password',pw2='http e2e replacement password';
 let auth,server;
 try{
  auth=await createAuth({issuer:'https://http-e2e.example.test',audience:'http-e2e',storage:{directory:dir},encryptionKey:crypto.getRandomValues(new Uint8Array(32)),passwordless:true,registration:()=>true,delivery:async e=>{mail.push(e);}});
- const handler=createAuthHandler(auth,{mode:'token',authorizeAdmin:p=>p.hasClaim('root')});
+ const handler=createAuthHandler(auth,{authorizeAdmin:p=>p.hasClaim('root')});
  server=await listen(async req=>{const res=await handler.fetch(req);const path=new URL(req.url).pathname;for(const r of routes)if(r.method===req.method&&r.re.test(path)&&res.status<400)r.ok=true;return res;});
- const client=()=>createAuthClient({baseUrl:server.url+'/auth',mode:'token'});
+ const client=()=>createAuthClient({baseUrl:server.url+'/auth'});
  const root=await auth.createUser({email:'root@example.test',password:pw});await auth.grantClaim(root.id,'default','root');
  assert((await (await fetch(server.url+'/.well-known/jwks.json')).json()).keys.length>=1);
  const a=client();await a.login({email:root.email,password:pw});

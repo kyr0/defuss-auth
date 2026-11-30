@@ -2,7 +2,7 @@
 import {createAuth} from 'defuss-auth/server';
 import {writeFile} from 'node:fs/promises';
 const input=JSON.parse(process.env.DEFUSS_AUTH_NATIVE_FIXTURE);
-const a=await createAuth({issuer:'https://multiprocess.example.test',audience:'native-concurrency',storage:{directory:input.directory},encryptionKey:new Uint8Array(input.master)});
+const a=await createAuth({issuer:'https://multiprocess.example.test',audience:'native-concurrency',storage:{directory:input.directory},encryptionKey:new Uint8Array(input.master),policy:{refreshReuseMs:0}});
 try{
  await writeFile(input.ready,'ready',{flag:'wx'});
  const {access}=await import('node:fs/promises');

@@ -9,13 +9,21 @@ export class AuthClientError extends Error {
     }
 }
 export type ClientPrincipal = Pick<Principal, 'subjectId' | 'subjectKind' | 'tenantId' | 'claims' | 'method' | 'sessionId'>;
+/** Where the refresh token lives between page loads. The default keeps it in memory, so a reload signs in again. A
+ * store that several tabs share, such as one in localStorage, gives them one session: every refresh then runs under a
+ * Web Lock and reads the store inside it, so no tab refreshes with a token another tab has just rotated. VERIFIED:
+ * tests/auth.test.mjs (two clients on one store) and scripts/host-e2e.mjs (two tabs on localStorage in three browsers). */
+export interface RefreshTokenStore {
+    get(): string | null | undefined;
+    set(token: string | null): void;
+}
 export interface ClientOptions<S extends SchemaSet=SchemaSet> {
     /** Type inference only; the authority validates all data. */
     schemas?:S;
     baseUrl: string;
-    mode?: 'cookie' | 'token';
     fetch?: typeof fetch;
     onAuthChange?: (state: ClientState) => void;
+    refreshTokens?: RefreshTokenStore;
 }
 export interface ClientState {
     authenticated: boolean;
@@ -27,12 +35,23 @@ export function createAuthClient<const S extends SchemaSet=SchemaSet>(options: C
     if (base.username || base.password || base.search || base.hash || !['https:', 'http:'].includes(base.protocol) || base.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(base.hostname))
         throw new Error('Invalid auth base URL');
     base.pathname = base.pathname.replace(/\/$/, '');
-    const fetcher = options.fetch ?? globalThis.fetch.bind(globalThis), mode = options.mode ?? 'cookie';
-    if (!['cookie', 'token'].includes(mode))
-        throw new Error('Invalid mode');
-    let access: string | undefined, refreshToken: string | undefined, key: string | undefined, expiresAt: number | undefined;
+    if ('mode' in options)
+        throw new Error('mode was removed in defuss-auth 0.3.0: pass refreshTokens to keep the refresh token across page loads');
+    const fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
+    let memory: string | null = null;
+    const store: RefreshTokenStore = options.refreshTokens ?? { get: () => memory, set: (token) => void (memory = token) };
+    /** Forgets the stored refresh token unless another tab replaced it since `sent` was read. */
+    const forget = (sent: string | null | undefined) => {
+        if (store.get() === sent)
+            store.set(null);
+    };
+    let access: string | undefined, key: string | undefined, expiresAt: number | undefined;
     let queue = Promise.resolve(), refreshFlight: Promise<boolean> | undefined;
     let identityEpoch = 0, sessionId: string | undefined;
+    /** The stored refresh token, unless setApiKey or setAccessToken gave this client an identity the store does not
+     * hold. Why not forget the store in those setters: tabs sharing it would lose a session that is still valid.
+     * VERIFIED: tests/auth.test.mjs, the hand-set access token test. */
+    const stored = () => key || access && !sessionId ? null : store.get();
     const listeners = new Set<(s: ClientState) => void>();
     if (options.onAuthChange)
         listeners.add(options.onAuthChange);
@@ -48,13 +67,15 @@ export function createAuthClient<const S extends SchemaSet=SchemaSet>(options: C
     function clear() {
         identityEpoch++;
         sessionId = undefined;
-        access = refreshToken = key = undefined;
+        access = key = undefined;
         expiresAt = undefined;
         notify();
     }
     function accept(t: SessionTokens, rotated = false) {
-        if (typeof t.accessToken !== 'string' || typeof t.sessionId !== 'string' || typeof t.expiresAt !== 'number' || mode === 'token' && typeof t.refreshToken !== 'string')
+        if (typeof t.accessToken !== 'string' || typeof t.sessionId !== 'string' || typeof t.expiresAt !== 'number' || typeof t.refreshToken !== 'string')
             throw new Error('Invalid token response');
+        // The rotated token is stored first: the old one is spent, and the session it belongs to lives on in the store.
+        store.set(t.refreshToken);
         if (rotated && sessionId && sessionId !== t.sessionId) {
             clear();
             throw new AuthClientError(401, 'SESSION_CHANGED');
@@ -65,13 +86,12 @@ export function createAuthClient<const S extends SchemaSet=SchemaSet>(options: C
         access = t.accessToken;
         expiresAt = t.expiresAt;
         key = undefined;
-        refreshToken = mode === 'token' ? t.refreshToken : undefined;
         notify();
     }
     function serialize<T>(fn: () => Promise<T>): Promise<T> {
         const run = queue.then(async () => {
             const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-            return mode === 'cookie' && locks ? locks.request('defuss-auth:' + base.href, fn) : fn();
+            return locks ? locks.request('defuss-auth:' + base.href, fn) : fn();
         });
         queue = run.then(() => {
         }, () => {
@@ -85,13 +105,11 @@ export function createAuthClient<const S extends SchemaSet=SchemaSet>(options: C
         if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname + '/'))
             throw new Error('Invalid endpoint');
         const headers = new Headers({ 'accept': 'application/json' });
-        if (method !== 'GET' && method !== 'HEAD')
-            headers.set('x-defuss-csrf', '1');
         if (data !== undefined)
             headers.set('content-type', 'application/json');
         if (attach && (key || access))
             headers.set('authorization', key ? 'ApiKey ' + key : 'Bearer ' + access);
-        const res = await fetcher(url, { method, headers, body: data === undefined ? undefined : JSON.stringify(data), credentials: mode === 'cookie' ? 'include' : 'omit', redirect: 'error', cache: 'no-store' });
+        const res = await fetcher(url, { method, headers, body: data === undefined ? undefined : JSON.stringify(data), credentials: 'omit', redirect: 'error', cache: 'no-store' });
         if (!res.ok) {
             let code='HTTP_ERROR',issues:readonly import('./schema.js').SchemaIssue[]|undefined;
             try{const e=await res.json();code=e.error??code;issues=Array.isArray(e.issues)?e.issues:undefined;}
@@ -107,16 +125,20 @@ export function createAuthClient<const S extends SchemaSet=SchemaSet>(options: C
         if (refreshFlight)
             return refreshFlight;
         refreshFlight = serialize(async () => {
-            if (expectedEpoch !== identityEpoch || key || mode === 'token' && !refreshToken)
+            const sent = stored();
+            if (expectedEpoch !== identityEpoch || !sent)
                 return false;
             try {
-                accept(await request<SessionTokens>('/refresh', 'POST', mode === 'token' ? { refreshToken } : {}, false), true);
+                accept(await request<SessionTokens>('/refresh', 'POST', { refreshToken: sent }, false), true);
                 return true;
             }
             catch (e) {
                 clear();
-                if (e instanceof AuthClientError && e.status === 401)
+                if (e instanceof AuthClientError && e.status === 401) {
+                    if (e.code !== 'SESSION_CHANGED')
+                        forget(sent);
                     return false;
+                }
                 throw e;
             }
         });
@@ -179,17 +201,21 @@ export function createAuthClient<const S extends SchemaSet=SchemaSet>(options: C
             notify();
         }),
         logout: () => serialize(async () => {
+            const sent = stored();
             try {
-                if (!key)
-                    await request('/logout', 'POST', mode === 'token' ? { refreshToken } : {});
+                if (!key && (sent || access))
+                    await request('/logout', 'POST', sent ? { refreshToken: sent } : {});
             }
             finally {
                 clear();
+                forget(sent);
             }
         }),
         logoutAll: (scope: 'tenant' | 'all' = 'tenant') => serialize(async () => {
+            const sent = stored();
             await request('/logout-all', 'POST', { scope });
             clear();
+            forget(sent);
         }),
         me: () => request<ClientPrincipal>('/me'),
         listTenants: (page?: {
@@ -213,8 +239,10 @@ export function createAuthClient<const S extends SchemaSet=SchemaSet>(options: C
         }[]>('/sessions' + qs(page)),
         revokeSession: (sid: string) => request<void>('/sessions/' + pathId(sid), 'DELETE'),
         changePassword: (currentPassword: string, newPassword: string) => serialize(async () => {
+            const sent = stored();
             await request('/password/change', 'POST', { currentPassword, newPassword });
             clear();
+            forget(sent);
         }),
         requestPasswordReset: (input: {
             email: string;

@@ -33,3 +33,26 @@
 2026-11-26T12:08:04Z s=2a2a1289 FINDING package.json:peerDependencies.defuss-db learn=none: version evidence lives in VALIDATION.md and docs/UPSTREAM.md
 2026-11-26T12:08:04Z s=2a2a1289 FINDING src/server.ts:privateDirectory learn=test: tests/server.test.mjs covers the directory-link, ancestor-link and owner-only refusals; rule storage.canonical-directory
 2026-11-26T12:08:04Z s=2a2a1289 FINDING Makefile:coverage learn=test: tests/server.test.mjs
+2026-11-26T12:12:41Z s=2a2a1289 DONE fp=197d13877d54 cov=91.1% paths=CHANGELOG.md,Makefile
+2026-11-26T12:12:41Z s=2a2a1289 FINDING Makefile:coverage learn=verifier: rule gate.coverage-nonempty keeps the guard; the Makefile comment records the cause
+2026-11-26T18:04:19Z s=dcdb118f FAIL security.replay-test
+2026-11-26T18:08:18Z s=dcdb118f DONE fp=ffc0db952216 cov=91.1% paths=ARCH.md,CHANGELOG.md,Makefile,README.md(+18)
+2026-11-26T18:08:18Z s=dcdb118f FINDING src/serve.ts:createAuthHandler, src/host.ts learn=test: VERIFIED: tests/auth.test.mjs 'HTTP refresh tokens travel in the JSON body...' and tests/host.test.mjs 'host serves sign-in under the prefix...' assert no Set-C
+2026-11-26T18:08:18Z s=dcdb118f FINDING src/client.ts:createAuthClient refreshTokens, forget learn=test: VERIFIED: tests/auth.test.mjs: two clients sharing a store share one session, resume, concurrent refresh where locks exist, logout clears it; a stale 401 keeps 
+2026-11-26T18:08:18Z s=dcdb118f FINDING src/sessions.ts:refresh, src/auth.ts:AuthPolicy.refreshReuseMs, src/records.ts:RefreshRow.usedAt learn=test: VERIFIED: tests/auth.test.mjs 'a spent refresh token gets new tokens within the reuse grace...' with a controlled clock; scripts/host-e2e.mjs both tabs refresh 
+2026-11-26T18:08:18Z s=dcdb118f FINDING tests/auth.test.mjs replay tests, scripts/native-e2e.mjs, scripts/native-concurrency.mjs, scripts/native-worker.mjs learn=none: VERIFIED: make verify: Native node and bun passed, 72 tests per runtime.
+2026-11-26T18:08:18Z s=dcdb118f FINDING scripts/host-e2e.mjs learn=test: VERIFIED: host node and host bun passed in make verify.
+2026-11-26T18:08:18Z s=dcdb118f FINDING Makefile, CHANGELOG.md coverage line learn=none: VERIFIED: make verify exit 0.
+2026-11-26T18:08:18Z s=dcdb118f FINDING README.md, ARCH.md, docs/API.md, docs/HOSTING.md, VALIDATION.md, CHANGELOG.md, package.json learn=none: VERIFIED: vae.py prose findings=0.
+2026-11-30T14:17:26Z s=76156de1 DONE fp=0993e1c71bb4 cov=91.7% paths=CHANGELOG.md,README.md,SECURITY.md,VALIDATION.md(+4)
+2026-11-30T14:17:26Z s=76156de1 FINDING src/client.ts:stored (refresh, logout, logoutAll, changePassword) learn=test: tests/auth.test.mjs 'a client holding a hand-set access token never refreshes, replays or logs out under the stored session'; VERIFY rule security.client-hand-s
+2026-11-30T14:17:26Z s=76156de1 FINDING examples/local-demo.mjs:3 learn=none: No gate runs examples/: local-demo listens on fixed port 8080 and needs demo credentials; a rule banning one option string would pin this instance only. Reporte
+2026-11-30T14:17:26Z s=76156de1 FINDING SECURITY.md:7 B01/L03 learn=none: Semantic doc drift; no rule kind can check prose meaning against code.
+2026-11-30T14:17:26Z s=76156de1 FINDING README.md:1, VALIDATION.md:1 B09 learn=verifier: .vae/checks/version-sync.py via rule docs.version-sync; mutation (README title back to 0.2.0) exits 1, current tree exits 0
+2026-11-30T14:17:26Z s=76156de1 FINDING docs/evidence/node26-darwin-e2e.json B09 learn=none: Evidence is copied per release by hand; automating the copy would make make verify write tracked files.
+2026-11-30T14:17:26Z s=76156de1 FINDING CHANGELOG.md:0.2.0 section learn=none: Release-note placement depends on publication history, not code.
+2026-11-30T14:17:26Z s=76156de1 FINDING CHANGELOG.md:0.3.0 P08 learn=none: Wording precision; caught by reading.
+2026-11-30T16:44:12Z s=76156de1 DONE fp=1fe6ad4d54f3 cov=91.7% paths=CHANGELOG.md,README.md,SECURITY.md,VALIDATION.md(+8)
+2026-11-30T16:44:12Z s=76156de1 FINDING package.json:peerDependencies.defuss-db, VALIDATION.md:7 B02 learn=none: A release decision; which versions a gate ran with is not recorded in a machine-readable form a rule could compare.
+2026-11-30T16:44:12Z s=76156de1 FINDING bun.lock:workspaces.peerDependencies learn=none: bun install keeps it in sync on the next install; no separate invariant to pin.
+2026-11-30T16:44:12Z s=76156de1 FINDING Makefile:e2e (pkgroll --clean-dist) under concurrent runs learn=memory: .vae/CLI_GIST.md line: never end a turn while make verify runs in the background; run it in the foreground.

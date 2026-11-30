@@ -75,6 +75,9 @@ export interface RefreshRow {
     digest: string;
     expiresAt: number;
     used: boolean;
+    /** When the token was first spent; rows written before 0.3.0 lack it and get no reuse grace. VERIFIED: (probe,
+     * 2026-11-26) such a row from a 0.2.0 store refreshes once, then reuse ends the session. */
+    usedAt?: number;
 }
 export interface ApiKey {
     id: string;

@@ -64,7 +64,11 @@ export function createSessionsOperations(ctx: OperationsContext) {
                 const s = await w.get('sessions', rf.sid);
                 if (!s)
                     return null;
-                if (rf.used) {
+                // A spent token within the grace window comes from a tab that read it before the rotation reached it;
+                // later, or without a recorded first use, reuse means a copy is loose, so the session ends. VERIFIED:
+                // tests/auth.test.mjs, the reuse grace test with a controlled clock.
+                const grace = rf.used && rf.usedAt !== undefined && p.refreshReuseMs > 0 && time - rf.usedAt < p.refreshReuseMs;
+                if (rf.used && !grace) {
                     if (s.revokedAt === null) {
                         s.revokedAt = time;
                         await w.put('sessions', s);
@@ -74,8 +78,12 @@ export function createSessionsOperations(ctx: OperationsContext) {
                 const st = await state(w, s.userId, s.tenantId);
                 if (!sessionValid(s, st, time))
                     return null;
-                rf.used = true;
-                await w.put('refresh', rf);
+                if (!rf.used) {
+                    // The window counts from the first use, so resending cannot stretch it.
+                    rf.used = true;
+                    rf.usedAt = time;
+                    await w.put('refresh', rf);
+                }
                 const fresh = opaque('dfr_');
                 await w.insert('refresh', { id: fresh.keyId, sid: s.id, digest: await tag('refresh', fresh.secret), expiresAt: s.expiresAt, used: false });
                 s.idleUntil = Math.min(s.expiresAt, time + p.idleTtlMs);

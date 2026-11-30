@@ -32,6 +32,11 @@ export interface AuthPolicy {
     signingKeyMaxAgeMs?: number;
     apiKeyRotationTtlMs?: number;
     auditRetentionMs?: number;
+    /** How long a spent refresh token may be sent again, 0 to 60000 ms, default 10000. Tabs that share one stored
+     * token can read it before another tab's rotation reaches them. VERIFIED: (probe, 2026-11-26) Firefox 155 and
+     * WebKit 26.6 read a stale localStorage value under a Web Lock in 4 of 40 handoffs. Within the window such a
+     * request gets new tokens; after it, reuse is taken as theft and ends the session. */
+    refreshReuseMs?: number;
 }
 export interface Delivery {
     kind: Challenge['kind'];
@@ -145,7 +150,7 @@ async function createAuthority(options: AuthOptions) {
     if ((options.passwordless || options.registration) && !options.delivery)
         fail('INVALID_INPUT', 'Email delivery required for email-based authentication');
     const issuer = string(options.issuer, 512), audience = string(options.audience, 512);
-    const p = { accessTtlSec: 900, clockToleranceSec: 30, sessionTtlMs: 30 * DAY, idleTtlMs: 7 * DAY, apiKeyTtlMs: 90 * DAY, maxApiKeyTtlMs: 365 * DAY, challengeTtlMs: 900000, passwordMinLength: 15, recentProofMs: 300000, rateWindowMs: 900000, rateAttempts: 10, legacyEdDSA: false, requireVerifiedEmail: false, globalRateAttempts: 10000, signingKeyMaxAgeMs: 30 * DAY, apiKeyRotationTtlMs: 0, auditRetentionMs: 90 * DAY, ...options.policy };
+    const p = { accessTtlSec: 900, clockToleranceSec: 30, sessionTtlMs: 30 * DAY, idleTtlMs: 7 * DAY, apiKeyTtlMs: 90 * DAY, maxApiKeyTtlMs: 365 * DAY, challengeTtlMs: 900000, passwordMinLength: 15, recentProofMs: 300000, rateWindowMs: 900000, rateAttempts: 10, legacyEdDSA: false, requireVerifiedEmail: false, globalRateAttempts: 10000, signingKeyMaxAgeMs: 30 * DAY, apiKeyRotationTtlMs: 0, auditRetentionMs: 90 * DAY, refreshReuseMs: 10000, ...options.policy };
     integer(p.accessTtlSec, 30, 86400);
     integer(p.clockToleranceSec, 0, 300);
     integer(p.sessionTtlMs, 60000, 365 * DAY);
@@ -161,6 +166,7 @@ async function createAuthority(options: AuthOptions) {
     integer(p.signingKeyMaxAgeMs, 60000, 365 * DAY);
     integer(p.apiKeyRotationTtlMs, 0, p.maxApiKeyTtlMs);
     integer(p.auditRetentionMs, DAY, 10 * 365 * DAY);
+    integer(p.refreshReuseMs, 0, 60000);
     const now = () => integer((options.clock ?? Date.now)(), 0, Number.MAX_SAFE_INTEGER - 10 * 365 * DAY);
     const hasher = boundedHasher(options.passwordHasher);
     const schemas = freeze(jsonCopy(options.schemas ?? {})) as AuthOptions['schemas'];
@@ -181,7 +187,9 @@ async function createAuthority(options: AuthOptions) {
     const defaultEnabled = options.defaultTenant?.enabled !== false, autoJoin = options.defaultTenant?.autoJoin !== false;
     const defaultData = defaultEnabled ? data('tenant', options.defaultTenant?.data ?? {}) : {};
     const schemaHash = await sha(JSON.stringify(canonical({ schemas, defaultEnabled })));
-    const configHash = await sha(JSON.stringify(canonical({ schemaHash, policy: p, autoJoin, passwordless: !!options.passwordless, registration: !!options.registration, durableAudit: options.durableAudit !== false, policyVersion: options.policyVersion === undefined ? '1' : string(options.policyVersion, 128) })));
+    // The reuse grace joins the fingerprint only when changed, so stores written before 0.3.0 open unchanged at its default.
+    const { refreshReuseMs, ...hashedPolicy } = p;
+    const configHash = await sha(JSON.stringify(canonical({ schemaHash, policy: refreshReuseMs === 10000 ? hashedPolicy : p, autoJoin, passwordless: !!options.passwordless, registration: !!options.registration, durableAudit: options.durableAudit !== false, policyVersion: options.policyVersion === undefined ? '1' : string(options.policyVersion, 128) })));
     async function verifyConfig(r: AuthReadStore) { const m = await r.get('meta', 'authority'); if (m?.configHash !== configHash)
         fail('UNAVAILABLE', 'Authority configuration changed; reopen'); }
     const dummyHash = await hasher.hash(b64(random(32)));

@@ -24,7 +24,7 @@ A `Principal` exposes subject/tenant IDs, subject kind, effective claims, creden
 | Operation | Semantics |
 | --- | --- |
 | `login({email,password,tenantId?,rateKey?})` | Password proof, tenant-bound session; optional verified-email policy |
-| `refresh(refreshToken)` | Opaque single-use rotation and valid replay detection |
+| `refresh(refreshToken)` | Opaque rotation; a spent token is accepted again within `refreshReuseMs` (default 10 s), and reuse after that revokes the session |
 | `switchTenant(principal,tenantId)` | Issue tenant-bound session using authorized grant |
 | `stepUp(principal,currentPassword)` | Verify password and replace the old session |
 | `logout`, `logoutRefresh`, `logoutAll`, `revokeToken`, `listSessions`, `revokeSession` | Session/token lifecycle; sensitive operations require recent proof |
@@ -45,7 +45,7 @@ Email delivery is a callback. Public challenge requests return no user-existence
 
 ## HTTP contract
 
-Relative to `/auth`, except the absolute JWKS route. Errors return `{error: CODE}` and optional structured schema issues. No raw exceptions, access tokens in URLs or private key material. Cookie mode requires explicitly trusted origins and the CSRF header; token mode is explicit. A request payload is a JSON object sent as `application/json`; a mutation without payload may omit the body and the content type. A request with an `Origin` outside `allowedOrigins` answers 403 in both modes, so a page needs its origin listed even in token mode. VERIFIED: (browser probe, 2026-11-26) WebKit 26.6 drops the `Secure` refresh cookie on `http://127.0.0.1`, while Chromium 153 and Firefox 155 keep it; serve cookie mode over HTTPS. The client offers typed wrappers for the routes below.
+Relative to `/auth`, except the absolute JWKS route. Errors return `{error: CODE}` and optional structured schema issues. No raw exceptions, access tokens in URLs or private key material. Refresh tokens travel in the JSON body as `refreshToken`; there is no cookie and no CSRF header. A request payload is a JSON object sent as `application/json`; a mutation without payload may omit the body and the content type. A request with an `Origin` outside `allowedOrigins` answers 403, so a page needs its origin listed. The client offers typed wrappers for the routes below.
 
 | Method | Path |
 | --- | --- |

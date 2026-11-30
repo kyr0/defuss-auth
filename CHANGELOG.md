@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 (candidate, 2026-11-30)
+
+- Breaking: remove cookie mode. Refresh tokens travel in the JSON body of `/login`, `/refresh` and `/logout` only; the refresh cookie, the `x-defuss-csrf` check and `access-control-allow-credentials` are gone. `createAuthHandler` and `createAuthHost` refuse `mode` and `cookieName`, and `createAuthClient` refuses `mode`, each with an error naming this release.
+- Add `refreshTokens` to `createAuthClient`: synchronous `get` and `set` for where the refresh token lives between page loads, in memory by default. Every refresh runs under one Web Lock per base URL and reads the store inside it; a refused refresh clears the store only if it still holds the token that was sent, and logout clears it.
+- Add the `refreshReuseMs` policy, default 10000 and at most 60000: a spent refresh token gets new tokens again within that time from its first use, and reuse after it revokes the session as before. VERIFIED: (probe, 2026-11-26) Firefox 155 and WebKit 26.6 read a stale localStorage value across tabs under a Web Lock in 4 of 40 handoffs, which without the grace ended the session. At its default the setting leaves the configuration fingerprint unchanged. VERIFIED: (probe) a store written by 0.2.0 opens with 0.3.0, its refresh tokens keep working, and tokens it spent get no grace.
+- Breaking: narrow the defuss-db peer to 3.3.0, the only version the 0.3.0 gate ran with; 0.2.0 also accepted 3.2.0.
+- A client given an identity by `setAccessToken` or `setApiKey` never refreshes, replays a request or logs out with the stored refresh token, which can belong to another session. After `setAccessToken`, `logout` ends that token's session and leaves the store alone. Test: `a client holding a hand-set access token never refreshes, replays or logs out under the stored session`.
+- Fix: `make coverage` failed with "coverage measured no source module" when run in a terminal: `bun run` coloured Node's report, and the colour codes in `output/coverage.txt` hid the rows from the check. The recipe strips colour codes, and the check no longer depends on the locale.
+- Evidence: `make verify`; `scripts/host-e2e.mjs` signs in through the proxy in Chromium 153, Firefox 155 and WebKit 26.6 over plain HTTP, resumes after a reload and in a second tab, and refreshes in both tabs at once.
+
 ## 0.2.0 (candidate, 2026-11-23)
 
 - Breaking: remove the public membership model and endpoints; use subject/tenant claim grants only. Compact request principals expose only effective claims with lazy revalidated profile hydration. Separate profile storage from security state; persistent format 2 refuses old-format stores.

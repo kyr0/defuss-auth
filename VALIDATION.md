@@ -1,25 +1,29 @@
-# Verification evidence: v0.2.0 candidate
+# Verification evidence: v0.3.0 candidate
 
-## Executed release gate (2026-11-26)
+## Executed release gate (2026-11-30)
 
 Environment: macOS (Darwin 25.6.0) arm64, Node.js 26.13.1, Bun 1.4.4 (pinned through mise), TypeScript 5.8.3, oxlint 1.90.0, pkgroll 2.29.0, Playwright 1.63.0. Installed peers: defuss-db 3.3.0 and defuss-storage 0.4.1 from the registry; development dependency defuss-serve 0.5.0. `bun.lock` comes from that install.
 
-VERIFIED: `make verify` (lint, test, coverage, e2e) exits 0. The defuss-vae 0.9.0 verifier proves every configured check, including the 17 project rules in `.vae/VERIFY.py`. The peer range admits defuss-db 3.2.0 and 3.3.0: the same gate passed with 3.2.0 earlier on 2026-11-26, before the development pin moved to 3.3.0.
+VERIFIED: `make verify` (lint, test, coverage, e2e) exits 0. The defuss-vae 0.9.0 verifier proves every configured check, including the 19 project rules in `.vae/VERIFY.py`. The defuss-db peer is 3.3.0, the version this run used; 0.3.0 did not run with 3.2.0, so the range excludes it.
 
 | Gate | Command | Result |
 | --- | --- | --- |
 | Strict TypeScript against the installed peer declarations, schema-inference type tests, oxlint `--deny-warnings` | `make lint` | passed |
-| Domain suite on Node and Bun, including `defuss-auth/host` | `make test` | 69/69 passed on each runtime, no skips |
-| Coverage of compiled source modules | `make coverage` | 91.06% lines, 84.68% branches, 87.48% functions ([raw report](docs/evidence/node26-darwin-coverage.txt)). VERIFIED: identical runs alternate between this report and 91.52/84.82/87.48, because `serve.js` admin service lines that `tests/host.test.mjs` executes are sometimes missing from the merged report. UNKNOWN: the cause inside Node's coverage merge; the lower figures are quoted |
+| Domain suite on Node and Bun, including `defuss-auth/host` | `make test` | 73/73 passed on each runtime, no skips |
+| Coverage of compiled source modules | `make coverage` | 91.28% lines, 85.10% branches, 87.68% functions ([raw report](docs/evidence/node26-darwin-coverage.txt)). VERIFIED: (2026-11-26) identical runs differ by about 0.5% lines, because `serve.js` admin service lines that `tests/host.test.mjs` executes are sometimes missing from the merged report. UNKNOWN: the cause inside Node's coverage merge |
 | Packed npm artifact: ESM and CJS on Node and Bun, consumer declaration emit | `scripts/package-e2e.mjs` | passed |
 | Independent JOSE 6.1.0 EdDSA interoperability, Node and Bun | `scripts/jose-interop.mjs` | passed |
 | Real defuss-db and defuss-storage: unique email under concurrency, restart, refresh race, service keys, rotation, master-key rewrap and reconciliation, Argon2id PHC exchange between Node and Bun | `scripts/native-e2e.mjs` | passed on Node and Bun |
 | Multiprocess refresh race; SIGKILL after a committed refresh, then restart and replay | `scripts/native-concurrency.mjs` | passed on Node and Bun |
 | All 59 HTTP routes over loopback HTTP, the built package, real defuss-db/storage and Argon2id, Node and Bun | `scripts/http-e2e.mjs` | passed |
-| Hosted deployment: an app server's `proxyPlugin` forwards `/auth` to `host.plugin()`, both on defuss-serve 0.5.0. Real storage and Argon2id; a proxy credential; rate keys over both listeners; restart; per-app keys; tenant administration. Chromium 153 and Firefox 155 in cookie mode, WebKit 26.6 in token mode | `scripts/host-e2e.mjs` | passed on Node and Bun |
+| Hosted deployment: an app server's `proxyPlugin` forwards `/auth` to `host.plugin()`, both on defuss-serve 0.5.0. Real storage and Argon2id; a proxy credential; rate keys over both listeners; restart; per-app keys; tenant administration. Chromium 153, Firefox 155 and WebKit 26.6 with the refresh token in localStorage: reload, second tab, both tabs refreshing at once | `scripts/host-e2e.mjs` | passed on Node and Bun |
 | Real OPFS in a dedicated worker: Chromium 153, Firefox 155, WebKit 26.6 | `scripts/browser-e2e.mjs` | passed |
 
 The e2e result files are in [docs/evidence/node26-darwin-e2e.json](docs/evidence/node26-darwin-e2e.json).
+
+## Defect found by the 2026-11-30 review
+
+- Hand-set identity: after `setAccessToken` or `setApiKey`, the client still refreshed with the stored refresh token. A GET that failed with 401 was replayed as the stored session's user, and `logout` revoked the stored session while the hand-set token stayed valid. The client ignores the store while its identity was set by hand. Test: `a client holding a hand-set access token never refreshes, replays or logs out under the stored session`; rule `security.client-hand-set-identity`.
 
 ## Defects found by the 2026-11-24 run
 
@@ -50,6 +54,6 @@ These numbers do not measure persistent-database throughput. Because the hardwar
 | Actual defuss-serve plugin compatibility | VERIFIED for defuss-serve 0.5.0: `scripts/host-e2e.mjs` mounts `host.plugin()` and the app's `proxyPlugin` on two real listeners (Node and Bun). UNKNOWN: other defuss-serve versions, and the defuss-backplane integration |
 | Independent security review, fault injection inside native commits, deployment load test | UNKNOWN: an agent code review ran; no independent audit, fault injection or load test |
 | Linux and Windows runtime gates | UNKNOWN: this run covers macOS arm64 only; CI (`.github/workflows/verify.yml`) runs on Ubuntu |
-| 95% branch and security-critical coverage target | open: branches are at 84.68%, above the 80% gate floor |
+| 95% branch and security-critical coverage target | open: branches are at 85.10%, above the 80% gate floor |
 
 The offline gate (`make offline`) stays a narrow Node-only check against the bridge declarations in `tests/types/upstream.d.ts`. It is not evidence that the upstream adapters work. The source archive from `make release` is not a verified npm package; `make release` never publishes.

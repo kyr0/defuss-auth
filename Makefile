@@ -20,8 +20,10 @@ test: ## Node and Bun tests against compiled internal modules
 	$(BUN) run test
 	$(BUN) run test:bun
 coverage: ## coverage of executed source modules; thresholds fail closed
-	@mkdir -p output; set -o pipefail; $(BUN) run coverage | tee output/coverage.txt
-	@grep -qE '^. +auth\.js +\|' output/coverage.txt || { echo "coverage measured no source module; check --test-coverage-include/exclude"; exit 1; }
+	@# Strip colour: VERIFIED (2026-11-26) in a terminal, bun run colours Node's report, and the codes reached the file.
+	@mkdir -p output; set -o pipefail; $(BUN) run coverage | awk '{gsub(/\033\[[0-9;]*m/, ""); print; fflush()}' | tee output/coverage.txt
+	@# A measured row, matched without '.' so a C locale and the multi-byte report prefix cannot break it.
+	@grep -qE ' auth\.js +\| +[0-9]' output/coverage.txt || { echo "coverage measured no source module; check --test-coverage-include/exclude"; exit 1; }
 	@awk -F'|' '/all files/{gsub(/ /,"",$$2); print "TOTAL "$$2"%"}' output/coverage.txt
 integration: build ## actual native defuss-db/storage, Node/Bun
 	$(BUN) run test:native

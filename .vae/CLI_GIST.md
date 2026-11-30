@@ -3,3 +3,4 @@
 - VERIFIED `python3 <plugin>/scripts/vae.py gate --repo . --session <id>` runs the actual VAE gate; `make vae VAE=<path>` wraps it BC Makefile vae target.
 - HYPOTHESIS `NODE_TYPE_ROOT=<@types dir> make offline` gives the Node-only offline check (bridge declarations, not runtime evidence) BC scripts/verify-offline.sh; not rerun 2026-11-24.
 - VERIFIED Without git the session gate reports ∅ changes (vacuous); replay it in a scratch git repo whose baseline is an empty commit BC vae_repo.changed_since, run 2026-11-24.
+- VERIFIED Never end a turn while `make verify` runs in the background: the stop-hook gate runs e2e at the same time, and its `pkgroll --clean-dist` empties dist/ under the other run ("Cannot find module 'defuss-auth/server'" in native-worker) BC 2026-11-30 timestamps; run verify in the foreground (about 30 s).

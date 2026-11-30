@@ -8,7 +8,8 @@ import {createAuth,createArgon2Hasher} from 'defuss-auth/server';
 // Canonical path. VERIFIED: storage rejects symlinked ancestors such as macOS /var -> /private/var.
 const dir=await realpath(await mkdtemp(join(tmpdir(),'defuss-auth-native-')));
 const encryptionKey=Uint8Array.from(randomBytes(32));
-const cfg={issuer:'https://native.example.test',audience:'native-e2e',storage:{directory:dir},encryptionKey};
+// No reuse grace: this checks that a replay under real storage ends the session.
+const cfg={issuer:'https://native.example.test',audience:'native-e2e',storage:{directory:dir},encryptionKey,policy:{refreshReuseMs:0}};
 const password='native test long password';
 let auth;
 try{

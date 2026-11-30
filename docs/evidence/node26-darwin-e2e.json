@@ -19,7 +19,7 @@
   "host-e2e-bun.json": {
     "passed": true,
     "platform": "bun",
-    "runtime": "bun 1.4.4",
+    "runtime": "bun 1.4.3",
     "proxy": "defuss-serve proxyPlugin",
     "tenantAdmin": "passed",
     "credential": "passed",
@@ -41,19 +41,16 @@
       {
         "browser": "chromium",
         "version": "153.0.8010.12",
-        "mode": "cookie",
         "passed": true
       },
       {
         "browser": "firefox",
         "version": "155.0",
-        "mode": "cookie",
         "passed": true
       },
       {
         "browser": "webkit",
         "version": "26.6",
-        "mode": "token",
         "passed": true
       }
     ],

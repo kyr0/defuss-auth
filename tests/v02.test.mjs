@@ -14,7 +14,7 @@ const bearer=t=>'Bearer '+t.accessToken, key=t=>'ApiKey '+t.apiKey;
 const rejects=(f,code)=>assert.rejects(f,e=>e instanceof AuthError&&e.code===code);
 const createUser=(a,email='alice@example.test',data={})=>a.createUser({email,password,data});
 const login=(a,u,tenantId='default')=>a.login({email:u.email,password,tenantId});
-const handler=(a,o={})=>createAuthHandler(a,{mode:'token',...o});
+const handler=(a,o={})=>createAuthHandler(a,{...o});
 const req=(path,t,body,method='POST')=>new Request('https://auth.example.test/auth'+path,{method,headers:{...(t?{authorization:bearer(t)}:{}),...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 
@@ -47,7 +47,7 @@ test('client captures original identity before response-body cancellation permit
  const credential=init.headers.get('authorization');replays.push(credential);
  if(replays.length===1)return new Response(new ReadableStream({cancel:async()=>{await c.login({email:'b@example.test',password});cancelled.resolve();}}),{status:401});
  return new Response(null,{status:200});};
- c=createAuthClient({baseUrl:'https://auth.example.test/auth',mode:'token',fetch:fetcher});await c.login({email:'a@example.test',password});assert.equal((await c.fetch('/resource')).status,200);await cancelled.promise;assert.deepEqual(replays,['Bearer A.a.a','Bearer A.rotated.a']);
+ c=createAuthClient({baseUrl:'https://auth.example.test/auth',fetch:fetcher});await c.login({email:'a@example.test',password});assert.equal((await c.fetch('/resource')).status,200);await cancelled.promise;assert.deepEqual(replays,['Bearer A.a.a','Bearer A.rotated.a']);
 });
 test('service accounts are email-free, tenant-bound and key-scoped',async()=>{
  const a=await createAuth(cfg());await a.createTenant({id:'other'});const s=await a.createServiceAccount({tenantId:'other',name:'worker',claims:['read','write'],data:{machine:true}});
@@ -56,7 +56,7 @@ test('service accounts are email-free, tenant-bound and key-scoped',async()=>{
  await rejects(()=>a.createApiKey({subjectId:s.id,name:'new'},p),'FORBIDDEN');await a.updateServiceAccount(s.id,{status:'disabled'});await rejects(()=>a.authenticate(key(k)),'UNAUTHENTICATED');await a.updateServiceAccount(s.id,{status:'active'});await rejects(()=>a.authenticate(key(k)),'UNAUTHENTICATED');await a.deleteServiceAccount(s.id);assert.equal(await a.getServiceAccount(s.id),undefined);await a.close();
 });
 test('HTTP admin service key owner cannot be substituted through another URL',async()=>{
- const a=await createAuth(cfg()),u=await createUser(a),t=await login(a,u);const h=handler(a,{authorizeAdmin:()=>true});const c=createAuthClient({baseUrl:'https://auth.example.test/auth',mode:'token',fetch:(u,i)=>h.fetch(new Request(u,i))});await c.login({email:u.email,password});
+ const a=await createAuth(cfg()),u=await createUser(a),t=await login(a,u);const h=handler(a,{authorizeAdmin:()=>true});const c=createAuthClient({baseUrl:'https://auth.example.test/auth',fetch:(u,i)=>h.fetch(new Request(u,i))});await c.login({email:u.email,password});
  const s=await c.admin.createServiceAccount({name:'one',claims:['read']}),other=await c.admin.createServiceAccount({name:'two',claims:['read']});const k=await a.createApiKey({subjectId:s.id,name:'one'});
  assert.equal((await h.fetch(req(`/admin/services/${other.id}/api-keys/${k.record.id}`,t,undefined,'DELETE'))).status,404);
  assert.equal((await h.fetch(req(`/admin/users/${s.id}/claims/default`,t,{claims:['write']},'PUT'))).status,404);
@@ -141,7 +141,7 @@ test('seeded authorization state machine: no stale grants or revoked keys regain
 test('seeded malformed JWT corpus always rejects at the parser boundary',()=>{let seed=47;for(let i=0;i<2000;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const payload=seed.toString(36);assert.throws(()=>prepareJwt('!'+payload+'.'+payload+'.'+payload),e=>e instanceof AuthError);}});
 
 test('HTTP client email registration, passwordless login, step-up and invitations',async()=>{
- const deliveries=[],a=await createAuth(cfg({delivery:async e=>deliveries.push(e),passwordless:true,registration:()=>true}));const h=handler(a,{authorizeAdmin:p=>p.hasClaim('admin')});const c=createAuthClient({baseUrl:'https://auth.example.test/auth',mode:'token',fetch:(u,i)=>h.fetch(new Request(u,i))});
+ const deliveries=[],a=await createAuth(cfg({delivery:async e=>deliveries.push(e),passwordless:true,registration:()=>true}));const h=handler(a,{authorizeAdmin:p=>p.hasClaim('admin')});const c=createAuthClient({baseUrl:'https://auth.example.test/auth',fetch:(u,i)=>h.fetch(new Request(u,i))});
  await c.requestRegistration({email:'client@example.test',data:{name:'client'}});await c.confirmRegistration({token:deliveries.at(-1).token,password});const u=await a.getUserByEmail('client@example.test');await a.setClaims(u.id,'default',['admin']);
  await c.requestPasswordlessLogin({email:u.email});await c.confirmPasswordlessLogin(deliveries.at(-1).token);assert.equal((await c.me()).subjectId,u.id);
  await assert.rejects(()=>c.admin.createTenant({id:'client-team'}),e=>e.status===403);await c.stepUp(password);await c.admin.createTenant({id:'client-team'});

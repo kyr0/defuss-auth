@@ -15,7 +15,7 @@ export interface HostedAppOptions<S extends SchemaSet = SchemaSet> extends Omit<
     provider?: AuthOptions['provider'];
     keyStore?: AuthOptions['keyStore'];
     passwordHasher?: AuthOptions['passwordHasher'];
-    /** Routes of this app. `prefix` is the path the app's own proxy mounts, so the refresh cookie's Path matches what the browser sees. */
+    /** Routes of this app. `prefix` is the path the app's own proxy mounts. */
     http?: Omit<HandlerOptions, 'ownAuth' | 'rateKey'>;
     /** Trusted proxies in front of the app's own listener, such as a TLS terminator: X-Forwarded-For entries to skip from the right. Default 0. */
     forwardedHops?: number;

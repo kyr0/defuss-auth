@@ -1,8 +1,8 @@
-# defuss-auth 0.2.0
+# defuss-auth 0.3.0
 
 Isomorphic authentication authority for Node.js, Bun and browsers. A small, instance-local API handles tenant-scoped claims, users, service accounts, password and email login, sessions, API keys, and recovery. The JWT and HTTP client exports have no runtime dependencies. Persistent defaults use defuss-db and defuss-storage. Every authenticated request verifies current persisted security state.
 
-**Release candidate:** on macOS arm64, `make verify` passes on Node.js 26 and Bun 1.4.4. That run covers 69 domain tests per runtime, the real defuss-db and defuss-storage peers, multiprocess refresh races, every HTTP route over loopback HTTP, and the hosted deployment on defuss-serve 0.5.0. It also covers browser OPFS in Chromium, Firefox and WebKit, and the packed npm artifact. An independent security review is still an open release gate. See [VALIDATION.md](VALIDATION.md) and [SECURITY.md](SECURITY.md).
+**Release candidate:** on macOS arm64, `make verify` passes on Node.js 26 and Bun 1.4.4. That run covers 73 domain tests per runtime, the real defuss-db and defuss-storage peers, multiprocess refresh races, every HTTP route over loopback HTTP, and the hosted deployment on defuss-serve 0.5.0. It also covers browser OPFS in Chromium, Firefox and WebKit, and the packed npm artifact. An independent security review is still an open release gate. See [VALIDATION.md](VALIDATION.md) and [SECURITY.md](SECURITY.md).
 
 ## Installation
 
@@ -12,7 +12,7 @@ make verify
 make release
 ```
 
-`make setup` installs the pinned Node.js 26 and Bun 1.4.4 toolchain when mise is available, resolves dependencies and installs Playwright engines. The first install creates `bun.lock`; no offline lockfile is fabricated. `make release` creates the source ZIP and npm tarball without publishing. Native use requires the upstream database and storage peers (`defuss-db` 3.2.0 or 3.3.0, `defuss-storage@0.4.1`). The core can run on Node.js 22+ with explicit providers and hashers. See [upstream contracts](docs/UPSTREAM.md).
+`make setup` installs the pinned Node.js 26 and Bun 1.4.4 toolchain when mise is available, resolves dependencies and installs Playwright engines. The first install creates `bun.lock`; no offline lockfile is fabricated. `make release` creates the source ZIP and npm tarball without publishing. Native use requires the upstream database and storage peers (`defuss-db@3.3.0`, `defuss-storage@0.4.1`). The core can run on Node.js 22+ with explicit providers and hashers. See [upstream contracts](docs/UPSTREAM.md).
 
 ## Quick start
 
@@ -106,13 +106,22 @@ const auth = await createAuth({
 
 ```ts
 import { createAuthClient } from 'defuss-auth/client';
-const client = createAuthClient({ baseUrl: 'https://api.example.com/auth', schemas });
-await client.login({ email: 'alice@example.com', password: enteredPassword });
+const KEY = 'my-app:refresh';
+const client = createAuthClient({
+  baseUrl: 'https://api.example.com/auth',
+  schemas,
+  // Optional: keep the refresh token across reloads and share it between tabs. The default keeps it in memory.
+  refreshTokens: {
+    get: () => localStorage.getItem(KEY),
+    set: (token) => (token === null ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, token)),
+  },
+});
+if (!(await client.refresh())) await client.login({ email: 'alice@example.com', password: enteredPassword });
 const response = await client.fetch('/documents');
 await client.logout();
 ```
 
-Cookie mode keeps access JWTs in memory and refresh tokens in Secure, HttpOnly, SameSite=Strict cookies. It requires explicit allowed origins and CSRF header verification. Use a same-site deployment or BFF. Token mode explicitly returns opaque refresh tokens in JSON for machine clients. Application requests attach credentials only to the configured origin, reject redirects, and retry only GET/HEAD with the same identity. The application must not authorize based on client-decoded claims.
+Access JWTs stay in memory. The refresh token travels in the JSON body of `/login`, `/refresh` and `/logout`, never in a cookie, so the routes need no CSRF defence and work over plain HTTP on loopback in every browser. Where the refresh token lives between page loads is up to `refreshTokens`; any object with synchronous `get` and `set` works, such as a defuss-store store persisted to localStorage. Every refresh runs under one Web Lock per base URL and reads the store inside it. A spent refresh token works again for `refreshReuseMs` (default 10 s) and ends the session after that. VERIFIED: (probe, 2026-11-26) Firefox 155 and WebKit 26.6 read a stale localStorage value across tabs even under a Web Lock, so a tab can send a token another tab has just spent. Why not an HttpOnly cookie, which page scripts cannot read: cookie mode needed CSRF checks and HTTPS (WebKit drops `Secure` cookies on `http://127.0.0.1`), and 0.3.0 removed it. A token in storage is readable by any script on the page, so serve such pages with a strict Content-Security-Policy. Application requests attach credentials only to the configured origin, reject redirects, and retry only GET/HEAD with the same identity. The application must not authorize based on client-decoded claims.
 
 ## Persistence, maintenance and configuration
 

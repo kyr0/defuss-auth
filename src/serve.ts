@@ -13,10 +13,8 @@ export interface ServePlugin {
 export interface HandlerOptions {
     prefix?: string;
     jwksPath?: string;
-    mode?: 'cookie' | 'token';
-    /** Explicit trusted web origins. Cookie mode requires at least one origin. */
+    /** Explicit trusted web origins: the pages that may call these routes from a browser (CORS). */
     allowedOrigins?: readonly string[];
-    cookieName?: string;
     maxBodyBytes?: number;
     /** Trusted connection metadata only; never blindly trust X-Forwarded-For. */
     rateKey?: (request: Request) => string | undefined;
@@ -108,8 +106,12 @@ function publicPrincipal(p: Principal) {
 }
 export function createAuthHandler<S extends SchemaSet>(typedAuth: Auth<S>, options: HandlerOptions = {}) {
     const auth=typedAuth as unknown as Auth;
-    const prefix = routePath(options.prefix ?? '/auth'), jwksPath = routePath(options.jwksPath ?? '/.well-known/jwks.json'), mode = options.mode ?? 'cookie', max = options.maxBodyBytes ?? 65536;
-    if (!['cookie', 'token'].includes(mode) || !Number.isSafeInteger(max) || max < 1024 || max > 1048576)
+    // 0.3.0 removed cookie mode: refresh tokens travel in the JSON body only. An old option fails loudly instead of
+    // silently changing where the token goes.
+    if ('mode' in options || 'cookieName' in options)
+        fail('INVALID_INPUT', 'mode and cookieName were removed in defuss-auth 0.3.0: refresh tokens travel in the JSON body');
+    const prefix = routePath(options.prefix ?? '/auth'), jwksPath = routePath(options.jwksPath ?? '/.well-known/jwks.json'), max = options.maxBodyBytes ?? 65536;
+    if (!Number.isSafeInteger(max) || max < 1024 || max > 1048576)
         fail('INVALID_INPUT');
     const origins = new Set((options.allowedOrigins ?? []).map(o => {
         const u = new URL(o);
@@ -117,11 +119,6 @@ export function createAuthHandler<S extends SchemaSet>(typedAuth: Auth<S>, optio
             fail('INVALID_INPUT', 'Invalid trusted origin');
         return o;
     }));
-    if (mode === 'cookie' && !origins.size)
-        fail('INVALID_INPUT', 'Cookie mode requires allowedOrigins');
-    const cookieName = options.cookieName ?? '__Secure-defuss_refresh';
-    if (!/^__Secure-[a-zA-Z0-9_-]+$/.test(cookieName))
-        fail('INVALID_INPUT');
     const reserved = (path: string) => path === jwksPath || path === prefix || path.startsWith(prefix + '/');
     const matches = (r: Request) => {
         const path = new URL(r.url).pathname;
@@ -163,31 +160,11 @@ export function createAuthHandler<S extends SchemaSet>(typedAuth: Auth<S>, optio
         }
         return undefined;
     }
-    function cookie(request: Request) {
-        const h = request.headers.get('cookie') ?? '';
-        if (h.length > 16384)
-            fail('INVALID_INPUT');
-        const all = h.split(';').map(c => c.trim()).filter(c => c.startsWith(cookieName + '='));
-        if (all.length > 1)
-            fail('INVALID_INPUT', 'Duplicate refresh cookie');
-        return all[0]?.slice(cookieName.length + 1);
-    }
-    function setCookie(response: Response, token: string, ttl: number) {
-        response.headers.append('set-cookie', `${cookieName}=${token}; Path=${prefix}; Max-Age=${Math.max(0, Math.floor(ttl))}; HttpOnly; Secure; SameSite=Strict`);
-        return response;
-    }
-    function tokens(t: SessionTokens) {
-        if (mode === 'token')
-            return json(t);
-        const { refreshToken, refreshExpiresAt, ...safe } = t;
-        return setCookie(json({ ...safe, refreshExpiresAt }), refreshToken, (refreshExpiresAt - Date.now()) / 1000);
-    }
+    const tokens = (t: SessionTokens) => json(t);
     function cors(response: Response, origin: string | null) {
         if (origin && origins.has(origin)) {
             response.headers.set('access-control-allow-origin', origin);
             response.headers.set('vary', 'Origin');
-            if (mode === 'cookie')
-                response.headers.set('access-control-allow-credentials', 'true');
         }
         return response;
     }
@@ -203,7 +180,7 @@ export function createAuthHandler<S extends SchemaSet>(typedAuth: Auth<S>, optio
                     fail('FORBIDDEN');
                 const res = empty();
                 res.headers.set('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-                res.headers.set('access-control-allow-headers', 'authorization, content-type, x-defuss-csrf');
+                res.headers.set('access-control-allow-headers', 'authorization, content-type');
                 res.headers.set('access-control-max-age', '600');
                 return cors(res, origin);
             }
@@ -215,8 +192,6 @@ export function createAuthHandler<S extends SchemaSet>(typedAuth: Auth<S>, optio
                 return cors(res, origin);
             }
             const mutate = method !== 'GET' && method !== 'HEAD';
-            if (mutate && mode === 'cookie' && (!origin || !origins.has(origin) || request.headers.get('x-defuss-csrf') !== '1'))
-                fail('FORBIDDEN', 'CSRF');
             const path = url.pathname.slice(prefix.length);
             const allowed = methods(path);
             if (!allowed)
@@ -230,7 +205,7 @@ export function createAuthHandler<S extends SchemaSet>(typedAuth: Auth<S>, optio
             const [a,b,c,d,e,f]=seg;
             const input = mutate ? await body(request, max) : {};
             const principal = () => auth.authenticate(request);
-            const refresh = () => mode === 'cookie' ? cookie(request) : input.refreshToken;
+            const refresh = () => input.refreshToken;
             const who = (p: Principal) => ({ subjectId: p.subjectId, tenantId: p.tenantId });
             const rate = () => {
                 const x = options.rateKey?.(request);
@@ -253,11 +228,11 @@ export function createAuthHandler<S extends SchemaSet>(typedAuth: Auth<S>, optio
                     await auth.logoutRefresh(token);
                 else if (request.headers.has('authorization'))
                     await auth.logout(await principal());
-                res = mode === 'cookie' ? setCookie(empty(), '', 0) : empty();
+                res = empty();
             }
             else if (method === 'POST' && path === '/logout-all') {
                 await auth.logoutAll(await principal(), input.scope);
-                res = mode === 'cookie' ? setCookie(empty(), '', 0) : empty();
+                res = empty();
             }
             else if (method === 'POST' && path === '/token/revoke') {
                 await auth.revokeToken(input.token, await principal());
@@ -281,7 +256,7 @@ export function createAuthHandler<S extends SchemaSet>(typedAuth: Auth<S>, optio
                 res = tokens(await auth.switchTenant(await principal(), input.tenantId));
             else if (method === 'POST' && path === '/password/change') {
                 await auth.changePassword(await principal(), input.currentPassword, input.newPassword);
-                res = mode === 'cookie' ? setCookie(empty(), '', 0) : empty();
+                res = empty();
             }
             else if (method === 'POST' && path === '/password/reset/request') {
                 await auth.requestPasswordReset(input.email, rate());
